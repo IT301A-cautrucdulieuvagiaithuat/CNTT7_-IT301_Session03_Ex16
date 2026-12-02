@@ -24,58 +24,59 @@ def run_limited(task, seconds, message):
     return box
 
 
-def _recursive_only(*funcs, banned=()):
-    for f in funcs:
-        src = inspect.getsource(f)
-        for word in ("for ", "while ") + tuple(banned):
-            assert word not in src, f"{f.__name__} phải viết bằng đệ quy, không dùng {word.strip()}"
-
-import inspect
-from tim_giao_dich import find_transaction, count_matches, search_message
-
-CODES = ["MM2401", " mm2402", "MM2403 ", "MM2402", "MM2405"]
+_threading.stack_size(64 * 1024 * 1024)   # luồng kiểm tra cần đủ chỗ cho đệ quy sâu
 
 
-def check_find():
-    assert find_transaction(CODES, "MM2403") == 2
-    assert find_transaction(CODES, "mm2405 ") == 4, "phải chuẩn hóa cả mã cần tìm"
-    assert find_transaction(CODES, "MM2402") == 1, "mã trùng: trả về vị trí đầu tiên"
-    assert find_transaction(CODES, "MM9999") == -1
-    assert find_transaction([], "MM2401") == -1
+import inspect, random
+from chon_qua import choose_count_v1, choose_count_v2, prize_message
+
+BOTH = [("choose_count_v1", choose_count_v1), ("choose_count_v2", choose_count_v2)]
 
 
-def check_count():
-    assert count_matches(CODES, "MM2402") == 2
-    assert count_matches(CODES, "MM9999") == 0
-    assert count_matches([], "MM2401") == 0
+def check_small():
+    for name, f in BOTH:
+        assert f(5, 2) == 10 and f(6, 3) == 20, name
+        assert f(10, 10) == 1 and f(7, 0) == 1, f"{name}: chọn hết hoặc không chọn ô nào là 1 cách"
 
 
-def check_messages():
-    assert search_message(CODES, "mm2405 ") == "Tìm thấy MM2405 ở dòng 5."
-    assert search_message(CODES, "MM2402") == "Tìm thấy MM2402 ở dòng 2 (mã xuất hiện 2 lần, cần kiểm tra trùng)."
-    assert search_message(CODES, "MM9999") == "Không tìm thấy giao dịch MM9999."
-    assert search_message(CODES, "  ") == "Mã giao dịch trống, vui lòng nhập lại."
+def check_out_of_range():
+    for name, f in BOTH:
+        assert f(4, 6) == 0 and f(4, -1) == 0, f"{name}: k ngoài khoảng 0..n phải ra 0"
 
 
-def check_long():
-    codes = [f"MM{k:05d}" for k in range(600)]
-    assert find_transaction(codes, "MM00599") == 599
-    assert count_matches(codes, "MM00300") == 1
+def check_same_answer():
+    rng = random.Random(5)
+    for _ in range(200):
+        n = rng.randint(0, 16)
+        k = rng.randint(-2, 18)
+        assert choose_count_v1(n, k) == choose_count_v2(n, k), f"hai giải pháp khác nhau với n={n}, k={k}"
 
 
-def check_style():
-    _recursive_only(find_transaction, count_matches, banned=("[1:]", ".index(", ".count(", " in codes"))
-    data = list(CODES)
-    search_message(data, "MM2402")
-    assert data == CODES, "không được sửa list đầu vào"
+def check_message():
+    assert prize_message(5, 2) == "Có 10 cách chọn 2 ô trong 5 ô."
+    assert prize_message(4, 6) == "Không đủ ô: cần chọn 6 ô nhưng chỉ có 4 ô."
+    assert prize_message(0, 1) == "Dữ liệu trò chơi không hợp lệ." and prize_message(5, 0) == "Dữ liệu trò chơi không hợp lệ."
+
+
+def check_fast():
+    box = run_limited(lambda: (prize_message(40, 20), prize_message(300, 150)), 2, "40 ô hoặc 300 ô tính quá 2 giây")
+    assert box[0][0] == "Có 137846528820 cách chọn 20 ô trong 40 ô.", box[0][0]
+    assert box[0][1].startswith("Có 9375970277") and box[0][1].endswith(" cách chọn 150 ô trong 300 ô."), box[0][1][:60]
+
+
+def check_no_builtin():
+    import chon_qua
+    src = inspect.getsource(chon_qua)
+    assert "comb(" not in src and "factorial" not in src and "import math" not in src, "không dùng math.comb hay math.factorial"
 
 
 CHECKS = [
-    ("find_transaction", check_find),
-    ("count_matches", check_count),
-    ("thông báo cho tổng đài", check_messages),
-    ("600 giao dịch", check_long),
-    ("đệ quy theo vị trí, không cắt list", check_style),
+    ("ví dụ nhỏ trên cả hai giải pháp", check_small),
+    ("k ngoài khoảng", check_out_of_range),
+    ("hai giải pháp cùng kết quả", check_same_answer),
+    ("thông báo và dữ liệu sai", check_message),
+    ("40 ô và 300 ô trong 2 giây", check_fast),
+    ("không dùng thư viện tính tổ hợp", check_no_builtin),
 ]
 
 
